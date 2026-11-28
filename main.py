@@ -1,4 +1,5 @@
-import os, logging, random, re
+import os, logging, random, re, threading
+from flask import Flask
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
 
@@ -32,7 +33,6 @@ def get_topic(text):
     if m:
         topic = re.sub(r"[^a-zA-Z0-9 ]", "", m.group(1).strip())
         return topic.strip().title() if topic else "This Topic"
-    # If no of/on/about, take last 3 words as topic
     words = re.sub(r"[^a-zA-Z0-9 ]", "", text).split()
     if len(words) > 2:
         return " ".join(words[-2:]).title()
@@ -63,7 +63,6 @@ def assignment_text(topic):
 
 def smart_brain(text):
     t = text.lower().strip()
-    # FIXED 1: GREETINGS - works inside a sentence now
     if "good morning" in t:
         return "Good morning! ☀️ Welcome to CampusPlug 🎓\n\nHow are you today? What do you want to learn? You can ask about WAEC, JAMB, NECO, Past Questions, Assignments."
     if "good afternoon" in t:
@@ -76,13 +75,10 @@ def smart_brain(text):
         return "Good day! 😊 Welcome to CampusPlug 🎓\n\nWhat can I help you with today? WAEC, JAMB, Assignment, Past Questions?"
     if t in ["hi", "hello", "hey", "yo", "hi there", "hello there"] or t.startswith("hi ") or t.startswith("hello ") or t.startswith("hey "):
         return "Hello! 👋 Welcome to CampusPlug 🎓\n\nI am here for you. Try:\n- Good morning\n- List 10 advantages of social media\n- Write assignment on pollution\n- How do I pass WAEC?\n\nOr tap /start"
-    # ADVANTAGES / MERIT
     if ("advantage" in t and "disadvantage" in t) or ("merit" in t and "demerit" in t) or "advantages" in t or "merits" in t or ("disadvantage" in t and "of" in t):
         return advantages_text(get_topic(text))
-    # ASSIGNMENT
     if "assignment" in t:
         return assignment_text(get_topic(text))
-    # FIXED 2: DEFINE / EXPLAIN - now works with small letters too
     if t.startswith("define ") or t.startswith("explain ") or t.startswith("what is ") or t.startswith("meaning of ") or t.startswith("what are "):
         topic = re.sub(r"^(define|explain|what is|what are|meaning of)\s+", "", t, flags=re.I).strip().title()
         if len(topic) < 2:
@@ -199,7 +195,6 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.message.reply_text("Hello! 👋 I understand. Try:\n- Good morning\n- List 10 advantages of social media\n- Write assignment on pollution\n- Define photosynthesis\n- How do I pass WAEC?\n\nOr tap /start", parse_mode='Markdown', reply_markup=back_menu())
 
-# FIXED 3: PHOTO HANDLER - safe, will not crash on Render
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     caption = (update.message.caption or "").strip()
     await update.message.reply_text("📸 I received your picture. Thank you!")
@@ -211,6 +206,18 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(f"📸 You wrote: \"{caption}\"\n\nI will help with this picture. Please also type the question clearly, e.g. 'Solve this' or 'Explain this picture', and I will answer.", parse_mode='Markdown', reply_markup=back_menu())
     else:
         await update.message.reply_text("📸 I see your picture.\n\nPlease type the question with it, like:\n- Solve this\n- Explain this\n- What is this?\n- Write assignment on this\n\nSend the picture again with that caption, and I will answer immediately.", parse_mode='Markdown', reply_markup=back_menu())
+
+# --- FREE WEB SERVICE - Fake website to keep Render alive ---
+web = Flask(__name__)
+@web.route('/')
+def home():
+    return "CampusPlug is running!"
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    web.run(host="0.0.0.0", port=port)
+
+threading.Thread(target=run_web, daemon=True).start()
 
 if __name__ == '__main__':
     app = ApplicationBuilder().token(TOKEN).build()

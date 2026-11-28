@@ -1,4 +1,6 @@
 import os
+import re
+import requests
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ContextTypes
 
@@ -11,6 +13,7 @@ def main_menu_keyboard():
         [InlineKeyboardButton("✍️ Assignment Help", callback_data="assignment")],
         [InlineKeyboardButton("📝 Quiz Me", callback_data="quiz")],
         [InlineKeyboardButton("💡 Explain Any Topic", callback_data="explain")],
+        [InlineKeyboardButton("🧮 Solve Maths", callback_data="solve")],
     ])
 
 def past_keyboard():
@@ -26,6 +29,55 @@ def back_keyboard():
         [InlineKeyboardButton("⬅️ Back to Menu", callback_data="menu")],
         [InlineKeyboardButton("📚 Past Questions", callback_data="past")],
     ])
+
+# ---------- REAL KNOWLEDGE ----------
+def get_real_explanation(topic):
+    try:
+        url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{topic.replace(' ', '_')}"
+        r = requests.get(url, timeout=6, headers={"User-Agent": "CampusPlugBot"})
+        data = r.json()
+        if "extract" in data and data["extract"]:
+            s = data["extract"]
+            if len(s) > 900:
+                s = s[:900] + "..."
+            return s
+    except:
+        pass
+    return None
+
+def clean_markdown(t):
+    # Wikipedia text can break Telegram Markdown - remove * _ ` [ ]
+    return t.replace("*", "").replace("_", "").replace("`", "").replace("[", "").replace("]", "")
+
+SUBJECTS = {
+    "maths": "📐 *MATHS*\n\nTopics:\n- Word Problem\n- Quadratic Equation\n- Indices\n- Logarithms\n- Trigonometry\n- Geometry\n- Simultaneous Equation\n\nType any one, e.g. `Quadratic Equation`",
+    "mathematics": "📐 *MATHS*\n\nTopics:\n- Word Problem\n- Quadratic Equation\n- Indices\n- Trigonometry\n\nType any one.",
+    "biology": "🧬 *BIOLOGY*\n\nTopics:\n- Photosynthesis\n- DNA\n- Cell\n- Respiration\n- Digestion\n- Ecology\n- Reproduction\n\nType any one, e.g. `Photosynthesis`",
+    "chemistry": "🧪 *CHEMISTRY*\n\nTopics:\n- Acids and Bases\n- Periodic Table\n- Chemical Bonding\n- Electrolysis\n- Organic Chemistry\n\nType any one.",
+    "physics": "⚡ *PHYSICS*\n\nTopics:\n- Motion\n- Force\n- Electricity\n- Light\n- Waves\n- Energy\n\nType any one.",
+    "english": "📚 *ENGLISH*\n\nTopics:\n- Nouns\n- Verbs\n- Tenses\n- Comprehension\n- Essay Writing\n\nType any one.",
+    "government": "🏛️ *GOVERNMENT*\n\nTopics:\n- Democracy\n- Federalism\n- Constitution\n- Political Parties\n\nType any one.",
+    "economics": "💰 *ECONOMICS*\n\nTopics:\n- Demand and Supply\n- Inflation\n- Money\n- Market\n\nType any one.",
+    "literature": "📖 *LITERATURE*\n\nTopics:\n- Things Fall Apart\n- African Literature\n- Poetry\n- Drama\n\nType any one.",
+}
+
+SMALL_TALK = {
+    "wait": "No wahala, I'm here 😊 Take your time. Type a subject like `Biology` or a topic like `Photosynthesis` when you are ready.",
+    "wait o": "No wahala, I'm here 😊 Take your time.",
+    "ok": "Okay 👍 What do you want next? Type a subject like `Biology` or `Past Questions`",
+    "okay": "Okay 👍 What do you want next?",
+    "thanks": "You are welcome! 🎓 Good luck. Type another topic anytime.",
+    "thank you": "You are welcome! 🎓 Type another topic anytime.",
+    "thank u": "You are welcome! 🎓",
+    "yes": "Yes? 😊 What topic do you want? Type e.g. `Photosynthesis`",
+    "no": "No problem. What do you want to do? Type `Past Questions` or a subject like `Biology`",
+    "lol": "😂 No wahala. Back to study? Type a topic.",
+    "hmm": "Take your time 😊 Type a topic like `Photosynthesis` when you are ready.",
+    "how are you": "I'm fine, thank you! Ready to help you study. What topic today? Type e.g. `Biology`",
+    "good morning": "Good morning! ☀️ Ready to study? Type a topic or tap Past Questions.",
+    "good afternoon": "Good afternoon! ☀️ Ready to study? Type a topic.",
+    "good evening": "Good evening! 🌙 Ready to study? Type a topic.",
+}
 
 # ---------- DATA ----------
 PAST = {
@@ -70,7 +122,6 @@ A) 45°  B) 90°  C) 60°  D) 30°
 *Q10.* Convert 0.75 to fraction
 A) 3/4  B) 1/2  C) 7/5  D) 3/5
 *Answer: A) 3/4*""",
-
     "past_english": """📚 *WAEC ENGLISH - PAST QUESTIONS*
 
 *Q1.* She ___ to school everyday.
@@ -112,7 +163,6 @@ A) Writed  B) Wrote  C) Written  D) Writen
 *Q10.* "To bite the dust" means:
 A) To eat sand  B) To be defeated  C) To run fast  D) To be hungry
 *Answer: B) To be defeated*""",
-
     "past_jamb": """🎓 *JAMB - PAST QUESTIONS*
 
 *Q1.* Capital of Nigeria?
@@ -159,7 +209,7 @@ A) Oxygen  B) Nitrogen  C) Carbon dioxide  D) Hydrogen
 # ---------- HANDLERS ----------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "Welcome to CampusPlug! 🎓\n\nYour smart study assistant for WAEC, JAMB & School.\n\nWhat do you want today?",
+        "Welcome to CampusPlug! 🎓\n\nYour smart study assistant for WAEC, JAMB & School.\n\nType any SUBJECT like Biology, Maths, Chemistry\nOr any TOPIC like Photosynthesis, DNA\nOr tap a button below:",
         reply_markup=main_menu_keyboard()
     )
 
@@ -167,7 +217,6 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     data = query.data
-
     if data == "menu":
         await query.message.reply_text("Main Menu 👇", reply_markup=main_menu_keyboard())
     elif data == "past":
@@ -175,73 +224,111 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data in PAST:
         await query.message.reply_text(PAST[data], parse_mode="Markdown", reply_markup=back_keyboard())
     elif data == "assignment":
-        await query.message.reply_text("✍️ *Assignment Help*\n\nType: `Assignment on Photosynthesis`\n\nReplace Photosynthesis with your topic.", parse_mode="Markdown")
+        await query.message.reply_text("✍️ *Assignment Help*\n\nType: `Assignment on Photosynthesis`", parse_mode="Markdown")
     elif data == "quiz":
-        await query.message.reply_text("📝 *Quiz Me*\n\nType: `Quiz me on Maths`\n\nReplace Maths with your topic.", parse_mode="Markdown")
+        await query.message.reply_text("📝 *Quiz Me*\n\nType: `Quiz me on Photosynthesis`", parse_mode="Markdown")
+    elif data == "solve":
+        await query.message.reply_text("🧮 *Solve Maths*\n\nType: `Solve 3x + 5 = 20`\nOr: `Solve 2 + 2 x 3`", parse_mode="Markdown")
     elif data == "explain":
-        await query.message.reply_text("💡 *Explain Any Topic*\n\nJust type any topic, e.g.:\n`Photosynthesis`\n`Quadratic Equation`\n`DNA`\n\nI will explain it for you.", parse_mode="Markdown")
+        await query.message.reply_text("💡 *Explain Any Topic*\n\nJust type any topic, e.g.:\n`Photosynthesis`\n`Quadratic Equation`\n`DNA`", parse_mode="Markdown")
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text.strip()
     low = text.lower()
 
+    # Greetings / Menu
     if low in ["hi", "hello", "hey", "menu", "/start", "start"]:
-        await update.message.reply_text("Welcome back! 🎓 What do you want today?", reply_markup=main_menu_keyboard())
+        await update.message.reply_text("Welcome back! 🎓 Type a subject like Biology, or a topic like Photosynthesis", reply_markup=main_menu_keyboard())
+        return
+
+    # Small talk - NEVER explain as topic
+    if low in SMALL_TALK:
+        await update.message.reply_text(SMALL_TALK[low], reply_markup=back_keyboard())
         return
 
     if "past question" in low:
         await update.message.reply_text("Choose a subject 👇", reply_markup=past_keyboard())
         return
 
+    # SUBJECTS
+    if low in SUBJECTS:
+        await update.message.reply_text(SUBJECTS[low], parse_mode="Markdown", reply_markup=back_keyboard())
+        return
+
+    # SOLVE MATHS - e.g. Solve 3x + 5 = 20, Solve 2+2*3
+    if low.startswith("solve"):
+        expr = text[5:].strip()
+        if not expr:
+            await update.message.reply_text("Type e.g. `Solve 3x + 5 = 20` or `Solve 2 + 2 x 3`")
+            return
+        # Simple linear: ax + b = c
+        m = re.match(r"(\d*)x\s*([+-])\s*(\d+)\s*=\s*(\d+)", expr.replace(" ", ""))
+        if m:
+            a = int(m.group(1)) if m.group(1) else 1
+            sign = m.group(2)
+            b = int(m.group(3))
+            c = int(m.group(4))
+            if sign == "-":
+                b = -b
+            x = (c - b) / a
+            await update.message.reply_text(f"🧮 *SOLUTION: {expr}*\n\nStep 1: {a}x + {b} = {c}\nStep 2: {a}x = {c} - ({b}) = {c-b}\nStep 3: x = {c-b} / {a} = *{x}*\n\n✅ Answer: x = {x}", parse_mode="Markdown", reply_markup=back_keyboard())
+            return
+        try:
+            safe = expr.replace("x", "*").replace("÷", "/").replace("×", "*")
+            ans = eval(safe)
+            await update.message.reply_text(f"🧮 *SOLUTION: {expr}*\n\nAnswer = *{ans}*", parse_mode="Markdown", reply_markup=back_keyboard())
+        except:
+            await update.message.reply_text(f"I could not solve `{expr}` yet. Try `Solve 3x + 5 = 20`", parse_mode="Markdown")
+        return
+
+    # ASSIGNMENT - now uses REAL explanation
     if low.startswith("assignment"):
         topic = text[10:].strip()
-        if not topic or topic.lower() in ["on", "on "]:
-            topic = "Your Topic"
-        else:
-            topic = topic.replace("on ", "", 1).strip() if topic.lower().startswith("on ") else topic
+        topic = topic[3:].strip() if topic.lower().startswith("on ") else topic
+        if not topic:
+            topic = "Photosynthesis"
+        real = get_real_explanation(topic)
+        real = clean_markdown(real) if real else f"{topic.title()} is an important topic for WAEC and JAMB."
         await update.message.reply_text(
-            f"✍️ *ASSIGNMENT: {topic.title()}*\n\n"
-            f"*Introduction:*\n{topic.title()} is an important topic.\n\n"
-            f"*Main Points:*\n"
-            f"1. Meaning and definition of {topic.title()}\n"
-            f"2. Types / Causes of {topic.title()}\n"
-            f"3. Importance / Effects of {topic.title()}\n"
-            f"4. Examples in real life in Nigeria\n"
-            f"5. Conclusion\n\n"
-            f"*Tip:* Write in your own words and add 2 examples.\n\n"
-            f"Type another assignment or any topic.",
+            f"✍️ *ASSIGNMENT: {topic.title()}*\n\n*Introduction:*\n{real}\n\n*Main Points to Write:*\n1. Definition of {topic.title()}\n2. Types / Causes\n3. Importance / Effects\n4. Examples in Nigeria\n5. Conclusion\n\n*Tip:* Write the above in your own words, add 2 examples.",
             parse_mode="Markdown", reply_markup=back_keyboard()
         )
         return
 
+    # QUIZ
     if low.startswith("quiz"):
         topic = text.lower().replace("quiz me on", "").replace("quiz on", "").replace("quiz", "").strip() or "General"
+        real = get_real_explanation(topic)
+        real = clean_markdown(real)[:300] if real else ""
         await update.message.reply_text(
-            f"📝 *QUIZ ON {topic.upper()}*\n\n"
-            f"*Q1.* What is the main meaning of {topic.title()}?\n"
-            f"A) A type of food  B) An academic concept  C) A place  D) A sport\n*Answer: B*\n\n"
-            f"*Q2.* Why is {topic.title()} important?\n"
-            f"A) It helps us understand the world  B) It is not important  C) Only for exams  D) None\n*Answer: A*\n\n"
-            f"*Q3.* Which is an example of {topic.title()}?\n"
-            f"A) Example 1  B) Example 2  C) Both  D) None\n*Answer: C*\n\n"
-            f"Type: *Quiz me on [another topic]* for more.",
+            f"📝 *QUIZ ON {topic.upper()}*\n\n{real}\n\n*Q1.* What is {topic.title()} mainly about?\nThink and write your answer.\n\n*Q2.* Give 2 examples of {topic.title()}.\n\n*Q3.* Why is {topic.title()} important for exams?\n\nType: `Explain {topic}` for the full answer.",
             parse_mode="Markdown", reply_markup=back_keyboard()
         )
         return
 
-    # SMART TOPIC - ANY TOPIC
+    # EXPLAIN - "explain photosynthesis" or just "photosynthesis"
+    topic = text
+    if low.startswith("explain"):
+        topic = text[7:].strip() or topic
+    if low.startswith("what is"):
+        topic = text[7:].strip().replace("?", "") or topic
+
+    # Short random words = ask for clarification, don't fake explain
+    if len(topic.split()) <= 1 and len(topic) < 4:
+        await update.message.reply_text(f"You typed *'{text}'*. Did you mean a study topic?\n\nType a subject like `Biology` or a topic like `Photosynthesis`", parse_mode="Markdown", reply_markup=back_keyboard())
+        return
+
+    real = get_real_explanation(topic)
+    if real:
+        real = clean_markdown(real)
+        await update.message.reply_text(
+            f"💡 *{topic.title()} - EXPLAINED*\n\n{real}\n\n*Exam Tip:* Learn the definition above + 2 examples.\n\nWant more? Type:\n`Assignment on {topic}`\n`Quiz me on {topic}`\n`Solve 3x + 5 = 20` for Maths",
+            parse_mode="Markdown", reply_markup=back_keyboard()
+        )
+        return
+
     await update.message.reply_text(
-        f"💡 *{text.title()} - EXPLAINED*\n\n"
-        f"*What is {text.title()}?*\n"
-        f"{text.title()} is a topic commonly asked in WAEC, JAMB and school exams.\n\n"
-        f"*Key Points:*\n"
-        f"1. *Definition:* The clear meaning of {text.title()}\n"
-        f"2. *Types / Causes:* Different kinds or reasons\n"
-        f"3. *Examples:* Real life examples in Nigeria\n"
-        f"4. *Importance:* Why it matters\n"
-        f"5. *Exam Tip:* Learn 1 definition + 3 examples = you will pass any question on {text.title()}\n\n"
-        f"*Practice:*\nQ: What is {text.title()}?\nA: Write a 3-line definition in your own words.\n\n"
-        f"Want more? Type:\n`Assignment on {text}`\n`Quiz me on {text}`",
+        f"I could not find *'{text}'*.\n\nTry a subject:\n`Biology`, `Maths`, `Chemistry`, `Physics`, `Government`\n\nOr a topic:\n`Photosynthesis`, `DNA`, `Quadratic Equation`",
         parse_mode="Markdown", reply_markup=back_keyboard()
     )
 
